@@ -134,7 +134,7 @@ header{padding:0 15px}.page{padding:0 12px 30px}
     <div id="linkSection" class="section" style="display:none;">
       <div class="section-header">LINK CASES</div>
       <div class="section-body">
-        <div class="link-note">Combine this case with one or more others into a new case with its own number. Notes, evidence, links, files, officers and activity all move across. Each case's notes go under their own heading so they can be tidied up afterwards.</div>
+        <div class="link-note">Combine this case with one or more others into a new case with its own number. Notes, evidence, links, files, officers and activity all go across. Active cases are then deleted. Closed cases are copied and kept as they are. Each case's notes go under their own heading so they can be tidied up afterwards.</div>
         <div class="field">
           <label for="linkSearch">CASES TO LINK WITH THIS ONE</label>
           <input id="linkSearch" type="search" placeholder="Search by case name or number">
@@ -152,7 +152,7 @@ header{padding:0 15px}.page{padding:0 12px 30px}
         </div>
         <div id="linkSummary" class="link-summary" style="display:none;"></div>
         <div class="button-row">
-          <button id="confirmLink" class="link-case-button" disabled>LINK AND DELETE ORIGINALS</button>
+          <button id="confirmLink" class="link-case-button" disabled>LINK CASES</button>
           <button id="cancelLink" class="cancel-button">CANCEL</button>
         </div>
       </div>
@@ -477,12 +477,24 @@ function suggestLinkClassification(){
   document.getElementById('linkClassification').selectedIndex=highest;
 }
 
+/* Active cases are deleted once combined. Closed cases are copied and kept. */
+function linkOutcome(items,separator){
+  const isClosed=item=>normalise(item.status)==='closed';
+  const names=list=>list.map(linkCaseLabel).join(', ');
+  const removed=items.filter(item=>!isClosed(item));
+  const kept=items.filter(isClosed);
+  const lines=[];
+  if(removed.length)lines.push('Combined and then permanently deleted: '+names(removed)+'.');
+  if(kept.length)lines.push('Copied in and kept as closed: '+names(kept)+'.');
+  return lines.join(separator);
+}
+
 function updateLinkSummary(){
   const summary=document.getElementById('linkSummary');
   const chosen=selectedLinkCases();
   document.getElementById('confirmLink').disabled=!chosen.length;
   summary.style.display=chosen.length?'block':'none';
-  summary.textContent='These cases will be combined and then permanently deleted: '+[caseData,...chosen].map(linkCaseLabel).join(', ')+'. Every officer on any of them will be able to see the whole combined case.';
+  summary.textContent=linkOutcome([caseData,...chosen],' ')+' Every officer on any of them will be able to see the whole combined case.';
 }
 
 function closeLinkSection(){document.getElementById('linkSection').style.display='none';linkSelection.clear();}
@@ -514,7 +526,7 @@ document.getElementById('confirmLink').addEventListener('click',async function()
   if(document.getElementById('caseDescription').value.trim()!==(caseData.description||'').replace(/\r\n?/g,'\n').trim()){
     alert('The description on this page has changes that are not saved. Save them first so they are included.');return;
   }
-  if(!confirm('Link these cases into one new case?\n\n'+[caseData,...chosen].map(linkCaseLabel).join('\n')+'\n\nThe originals will be permanently deleted. This cannot be undone.'))return;
+  if(!confirm('Link these cases into one new case?\n\n'+linkOutcome([caseData,...chosen],'\n\n')+'\n\nThis cannot be undone.'))return;
   const button=document.getElementById('confirmLink');button.disabled=true;button.textContent='LINKING...';
   const {data:newCaseId,error}=await supabaseClient.rpc('scu_link_cases',{
     p_case_ids:[caseId,...chosen.map(item=>item.id)],
@@ -524,11 +536,22 @@ document.getElementById('confirmLink').addEventListener('click',async function()
   if(error||!newCaseId){
     console.error(error);
     alert(error&&error.code?'The cases were not linked and nothing was deleted: '+error.message:'No answer came back, so the cases may or may not have been linked. Check the dashboard before trying again.');
-    button.disabled=false;button.textContent='LINK AND DELETE ORIGINALS';return;
+    button.disabled=false;button.textContent='LINK CASES';return;
   }
   alert('Cases linked successfully.');
   window.location.replace('case.html?id='+encodeURIComponent(newCaseId));
 });
+
+/* A closed case and the combined case share files, so a file is only removed once nothing else uses it. */
+async function filesStillInUse(fileUrls,deletedCaseId){
+  if(!fileUrls.length)return new Set();
+  const {data,error}=await supabaseClient.rpc('scu_case_files_in_use',{p_file_urls:fileUrls,p_case_id:deletedCaseId});
+  if(error){
+    if(error.code==='PGRST202')return new Set(); // the database script has not been run, so no files are shared
+    throw new Error('Unable to check whether another case uses these files. Nothing was deleted: '+error.message);
+  }
+  return new Set(data||[]);
+}
 
 /* DELETE CASE */
 document.getElementById('deleteCase').addEventListener('click',async function(){
@@ -540,8 +563,10 @@ document.getElementById('deleteCase').addEventListener('click',async function(){
       .select('id, evidence_type, file_url').eq('case_id',caseId);
     if(evidenceLoadError)throw new Error('Unable to check the case evidence before deletion: '+evidenceLoadError.message);
     const storagePaths=[];
-    (evidenceRows||[]).forEach(item=>{
-      if(!item.file_url||normalise(item.evidence_type)!=='file')return;
+    const fileRows=(evidenceRows||[]).filter(item=>item.file_url&&normalise(item.evidence_type)==='file');
+    const inUse=await filesStillInUse(fileRows.map(item=>item.file_url),caseId);
+    fileRows.forEach(item=>{
+      if(inUse.has(item.file_url))return;
       const fileUrl=String(item.file_url);
       const markers=['/storage/v1/object/public/case-evidence/','/storage/v1/object/sign/case-evidence/','/storage/v1/object/authenticated/case-evidence/'];
       const marker=markers.find(value=>fileUrl.includes(value));
@@ -610,7 +635,8 @@ async function deleteEvidence(item,button){
   if(!confirm('Are you sure you want to permanently delete this evidence? This cannot be undone.'))return;
   button.disabled=true;button.textContent='DELETING...';
   try{
-    if(item.file_url&&normalise(item.evidence_type)==='file'){
+    const isFile=Boolean(item.file_url&&normalise(item.evidence_type)==='file');
+    if(isFile&&!(await filesStillInUse([item.file_url],null)).has(item.file_url)){
       const fileUrl=String(item.file_url);
       const markers=['/storage/v1/object/public/case-evidence/','/storage/v1/object/sign/case-evidence/','/storage/v1/object/authenticated/case-evidence/'];
       const marker=markers.find(value=>fileUrl.includes(value));
