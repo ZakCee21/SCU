@@ -583,7 +583,7 @@
         display: none !important;
     }
 
-    body.probationary-mode .dashboard-buttons > button:not(.intel-button) {
+    body.probationary-mode .dashboard-buttons > button:not(.intel-button):not(.documents-button) {
         display: none !important;
     }
 
@@ -592,7 +592,8 @@
         justify-content: center;
     }
 
-    body.probationary-mode .intel-button {
+    body.probationary-mode .intel-button,
+    body.probationary-mode .documents-button {
         display: inline-block;
     }
 
@@ -1020,20 +1021,7 @@ const supabaseClient =
 // ======================================================
 
 const fullClosedCaseAccessRoles = [
-    'master',
-    'investigator',
-    'case_lead'
-];
-
-
-// ======================================================
-// UNASSIGNED CASE ACCESS
-// ======================================================
-
-const unassignedCaseRanks = [
-    'head of drugs',
-    'head of gangs',
-    'head of weapons'
+    'master'
 ];
 
 
@@ -1338,10 +1326,7 @@ async function loadCases(
 
 
     canViewUnassignedCases =
-        role === 'master' ||
-        unassignedCaseRanks.includes(
-            rank
-        );
+        role === 'master';
 
 
     const unassignedCard =
@@ -2169,9 +2154,7 @@ async function loadIntelCounts(
 
 
     const fullIntelAccessRoles = [
-        'master',
-        'investigator',
-        'case_lead'
+        'master'
     ];
 
 
@@ -2643,9 +2626,7 @@ async function loadGlobalSearchData(
 
 
     const fullIntelAccessRoles = [
-        'master',
-        'investigator',
-        'case_lead'
+        'master'
     ];
 
 

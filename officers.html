@@ -131,8 +131,7 @@ function getDefaultPortalTitle(role) {
   switch (String(role || '').trim().toLowerCase()) {
     case 'master': return 'High Command';
     case 'officer': return 'Detective';
-    case 'investigator': return 'Head of Drugs';
-    case 'case lead': return 'Head of Weapons';
+    case 'supervisor': return 'Detective Supervisor';
     case 'probationary': return 'Probationary';
     default: return '';
   }
@@ -197,8 +196,7 @@ async function loadApplications() {
           <select class="role-select" id="app-role-${id}">
             <option value="probationary" selected>Probationary (default)</option>
             <option value="Officer">Detective</option>
-            <option value="investigator">Head of Drugs</option>
-            <option value="Case Lead">Head of Weapons</option>
+            <option value="supervisor">Detective Supervisor</option>
           </select>
         </td>
         <td>
@@ -324,29 +322,31 @@ function renderOfficers() {
   const roleOptionsList = [
       { value: 'master|Head of SCU', label: 'Head of SCU' },
       { value: 'master|Assistant Head of SCU', label: 'Assistant Head of SCU' },
-      { value: 'investigator|Head of Gangs', label: 'Head of Gangs' },
-      { value: 'investigator|Head of Drugs', label: 'Head of Drugs' },
-      { value: 'Case Lead|Head of Weapons', label: 'Head of Weapons' },
+      { value: 'supervisor|Detective Supervisor', label: 'Detective Supervisor' },
       { value: 'Officer|Detective', label: 'Detective' },
       { value: 'probationary|Probationary', label: 'Probationary' },
       { value: 'master|GOV', label: 'GOV' },
       { value: 'master|High Command', label: 'High Command' }
     ];
 
-    const roleOptions = roleOptionsList.map(opt => {
+    let hasMatch = false;
+    const knownRoleOptions = roleOptionsList.map(opt => {
       const [optRole, optTitle] = opt.value.split('|');
       const isSelected =
         optRole.toLowerCase() === normalRole &&
         optTitle.toLowerCase() === String(portalTitle || '').trim().toLowerCase();
+      if (isSelected) hasMatch = true;
       return `<option value="${opt.value}" ${isSelected ? 'selected' : ''}>${opt.label}</option>`;
     }).join('');
+    // Without this, the browser would preselect Head of SCU for an unknown role.
+    const roleOptions = (hasMatch ? '' : '<option value="" selected>— Select role —</option>') + knownRoleOptions;
 
     return `
       <tr>
         <td><input id="callsign-${id}" value="${callsign}"></td>
         <td><input id="name-${id}" value="${fullName}"></td>
         <td><input id="rank-${id}" value="${rank}" placeholder="e.g. Detective"></td>
-        <td><select id="role-${id}">${roleOptions}</select></td>
+        <td><select id="role-${id}" onchange="syncRank('${id}')">${roleOptions}</select></td>
         <td class="status">${active ? 'ACTIVE' : 'INACTIVE'}</td>
         <td>
           <button class="save" onclick="saveOfficer('${id}')">SAVE</button><br>
@@ -370,6 +370,12 @@ function toggleSortDirection() {
   renderOfficers();
 }
 
+// Keep the Rank box in step with a newly chosen role. It can still be edited before saving.
+function syncRank(id) {
+  const title = document.getElementById(`role-${id}`).value.split('|')[1];
+  if (title) document.getElementById(`rank-${id}`).value = title;
+}
+
 async function saveOfficer(id) {
   const { data: { session } } = await supabaseClient.auth.getSession();
   if (!session) {
@@ -384,7 +390,7 @@ async function saveOfficer(id) {
   const separatorIndex = roleSelection.indexOf('|');
 
   if (separatorIndex === -1) {
-    alert('Invalid system role.');
+    alert('Please select a System Role.');
     return;
   }
 
@@ -395,7 +401,7 @@ async function saveOfficer(id) {
     return;
   }
 
-  const allowedRoles = ['master', 'Officer', 'investigator', 'Case Lead', 'probationary'];
+  const allowedRoles = ['master', 'supervisor', 'Officer', 'probationary'];
   if (!allowedRoles.includes(role)) {
     alert('Invalid system role.');
     return;
