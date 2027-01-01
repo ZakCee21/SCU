@@ -46,6 +46,13 @@ button:disabled{opacity:.6;cursor:not-allowed}
 .unassign-case-button:hover{background:#b45309}
 .delete-button,.evidence-delete{background:#7f1d1d;color:white}
 .delete-button:hover,.evidence-delete:hover{background:#991b1b}
+.link-case-button{background:#0f766e;color:white}
+.link-case-button:hover{background:#0d9488}
+.cancel-button{background:#17202a;border:1px solid #354554;color:#dce3e8}
+.cancel-button:hover{background:#202c38}
+.link-case-list{max-height:280px;overflow-y:auto;background:#080c11;border:1px solid #354554;border-radius:5px;margin-top:8px}
+.link-note{color:#9aa6b2;font-size:12px;line-height:1.6;margin-bottom:18px}
+.link-summary{background:#2a1a0b;border:1px solid #92400e;color:#fdba74;padding:12px 15px;border-radius:4px;margin-bottom:18px;font-size:12px;line-height:1.6}
 .agent-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 20px;background:#080c11;border:1px solid #354554;border-radius:5px;overflow:hidden}
 .agent-column{min-width:0}
 .agent-option{display:flex;align-items:center;gap:10px;padding:11px 12px;margin:0;border-bottom:1px solid #202b36;cursor:pointer;color:#e8edf2;font-size:13px;font-weight:normal}
@@ -118,7 +125,35 @@ header{padding:0 15px}.page{padding:0 12px 30px}
           <button id="saveCase" class="save-button">SAVE CHANGES</button>
           <button id="closeCase" class="close-case-button" style="display:none;">CLOSE CASE</button>
           <button id="unassignCase" class="unassign-case-button" style="display:none;">UNASSIGN CASE</button>
+          <button id="linkCase" class="link-case-button" style="display:none;">LINK CASES</button>
           <button id="deleteCase" class="delete-button" style="display:none;">DELETE CASE</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="linkSection" class="section" style="display:none;">
+      <div class="section-header">LINK CASES</div>
+      <div class="section-body">
+        <div class="link-note">Combine this case with one or more others into a new case with its own number. Notes, evidence, links, files, officers and activity all move across. Each case's notes go under their own heading so they can be tidied up afterwards.</div>
+        <div class="field">
+          <label for="linkSearch">CASES TO LINK WITH THIS ONE</label>
+          <input id="linkSearch" type="search" placeholder="Search by case name or number">
+          <div id="linkCaseList" class="link-case-list"><div class="agent-loading">Loading cases...</div></div>
+        </div>
+        <div class="field"><label for="linkName">NAME OF THE COMBINED CASE (THE NEW CASE NUMBER IS ADDED FOR YOU)</label><input id="linkName" type="text"></div>
+        <div class="field">
+          <label for="linkClassification">CLASSIFICATION</label>
+          <select id="linkClassification">
+            <option value="Restricted">Restricted</option>
+            <option value="Confidential">Confidential</option>
+            <option value="Secret">Secret</option>
+            <option value="Top Secret">Top Secret</option>
+          </select>
+        </div>
+        <div id="linkSummary" class="link-summary" style="display:none;"></div>
+        <div class="button-row">
+          <button id="confirmLink" class="link-case-button" disabled>LINK AND DELETE ORIGINALS</button>
+          <button id="cancelLink" class="cancel-button">CANCEL</button>
         </div>
       </div>
     </div>
@@ -166,6 +201,9 @@ const caseId=params.get('id');
 function normalise(value){return String(value||'').trim().toLowerCase();}
 function isActiveOfficer(){return Boolean(currentOfficer&&currentOfficer.active===true&&normalise(currentOfficer.role)!=='probationary');}
 function hasSeniorCaseRole(){return Boolean(currentOfficer&&closeCaseRoles.includes(normalise(currentOfficer.role)));}
+
+/* Head of SCU, Assistant Head, GOV and High Command (role "master") can link cases. The database enforces this too. */
+function canLinkCases(){return hasSeniorCaseRole();}
 
 /* Detectives and Supervisors can't remove anyone of a higher rank. The database enforces this too. */
 const roleLevels={probationary:0,officer:1,supervisor:2,master:3};
@@ -272,6 +310,7 @@ function setupPermissions(data){
   const canClose=hasSeniorCaseRole();
   document.getElementById('closeCase').style.display=canClose&&normalise(data.status)!=='closed'?'inline-block':'none';
   document.getElementById('deleteCase').style.display=canClose?'inline-block':'none';
+  document.getElementById('linkCase').style.display=canLinkCases()?'inline-block':'none';
   updateUnassignButton();
 }
 
@@ -400,6 +439,97 @@ document.getElementById('closeCase').addEventListener('click',async function(){
   alert('Case closed successfully.');await loadCase();
 });
 
+/* LINK CASES */
+let linkableCases=[];
+const linkSelection=new Set();
+
+/* A stored file path starts with the id of the case it was uploaded to, which for linked cases is an original case. */
+function isCaseFilePath(value){return /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\//i.test(value);}
+
+function linkCaseLabel(item){
+  const name=item.case_name||'Untitled Case';
+  return item.case_number&&!name.startsWith(item.case_number)?item.case_number+' - '+name:name;
+}
+function selectedLinkCases(){return linkableCases.filter(item=>linkSelection.has(String(item.id)));}
+
+function renderLinkCases(){
+  const list=document.getElementById('linkCaseList');list.innerHTML='';
+  const search=normalise(document.getElementById('linkSearch').value);
+  const matches=linkableCases.filter(item=>linkSelection.has(String(item.id))||normalise(linkCaseLabel(item)).includes(search));
+  matches.forEach(item=>{
+    const label=document.createElement('label');label.className='agent-option';
+    const checkbox=document.createElement('input');checkbox.type='checkbox';checkbox.checked=linkSelection.has(String(item.id));
+    checkbox.addEventListener('change',()=>{
+      if(checkbox.checked)linkSelection.add(String(item.id));else linkSelection.delete(String(item.id));
+      suggestLinkClassification();updateLinkSummary();
+    });
+    const name=document.createElement('span');name.className='agent-name';name.textContent=linkCaseLabel(item);
+    const status=document.createElement('span');status.className='agent-rank';status.textContent=normalise(item.status)==='closed'?'CLOSED':'ACTIVE';
+    label.append(checkbox,name,status);list.appendChild(label);
+  });
+  if(!matches.length)list.innerHTML='<div class="agent-loading">No other cases found.</div>';
+}
+
+/* Start from the most restrictive classification among the chosen cases. */
+function suggestLinkClassification(){
+  const levels={restricted:0,confidential:1,sensitive:2,secret:2,'top secret':3};
+  const highest=Math.max(...[caseData,...selectedLinkCases()].map(item=>levels[normalise(item.classification)]||0));
+  document.getElementById('linkClassification').selectedIndex=highest;
+}
+
+function updateLinkSummary(){
+  const summary=document.getElementById('linkSummary');
+  const chosen=selectedLinkCases();
+  document.getElementById('confirmLink').disabled=!chosen.length;
+  summary.style.display=chosen.length?'block':'none';
+  summary.textContent='These cases will be combined and then permanently deleted: '+[caseData,...chosen].map(linkCaseLabel).join(', ')+'. Every officer on any of them will be able to see the whole combined case.';
+}
+
+function closeLinkSection(){document.getElementById('linkSection').style.display='none';linkSelection.clear();}
+
+document.getElementById('linkCase').addEventListener('click',async function(){
+  if(!canLinkCases()){alert('You do not have permission to link cases.');return;}
+  linkSelection.clear();linkableCases=[];
+  document.getElementById('linkSearch').value='';
+  const name=caseData.case_name||'';
+  const prefix=(caseData.case_number||'')+' - ';
+  document.getElementById('linkName').value=caseData.case_number&&name.startsWith(prefix)?name.slice(prefix.length):name;
+  suggestLinkClassification();updateLinkSummary();
+  const list=document.getElementById('linkCaseList');list.innerHTML='<div class="agent-loading">Loading cases...</div>';
+  const section=document.getElementById('linkSection');section.style.display='block';section.scrollIntoView({behavior:'smooth',block:'start'});
+  const {data,error}=await supabaseClient.from('cases').select('id, case_name, case_number, status, classification').order('created_at',{ascending:false});
+  if(error){console.error(error);list.innerHTML='<div class="agent-loading">Failed to load cases.</div>';return;}
+  linkableCases=(data||[]).filter(item=>String(item.id)!==String(caseId));
+  renderLinkCases();
+});
+document.getElementById('linkSearch').addEventListener('input',renderLinkCases);
+document.getElementById('cancelLink').addEventListener('click',closeLinkSection);
+
+document.getElementById('confirmLink').addEventListener('click',async function(){
+  const chosen=selectedLinkCases();
+  const nameInput=document.getElementById('linkName');
+  const name=nameInput.value.trim();
+  if(!chosen.length)return;
+  if(!name){alert('Please enter a name for the combined case.');nameInput.focus();return;}
+  if(document.getElementById('caseDescription').value.trim()!==(caseData.description||'').replace(/\r\n?/g,'\n').trim()){
+    alert('The description on this page has changes that are not saved. Save them first so they are included.');return;
+  }
+  if(!confirm('Link these cases into one new case?\n\n'+[caseData,...chosen].map(linkCaseLabel).join('\n')+'\n\nThe originals will be permanently deleted. This cannot be undone.'))return;
+  const button=document.getElementById('confirmLink');button.disabled=true;button.textContent='LINKING...';
+  const {data:newCaseId,error}=await supabaseClient.rpc('scu_link_cases',{
+    p_case_ids:[caseId,...chosen.map(item=>item.id)],
+    p_case_name:name,
+    p_classification:document.getElementById('linkClassification').value
+  });
+  if(error||!newCaseId){
+    console.error(error);
+    alert(error&&error.code?'The cases were not linked and nothing was deleted: '+error.message:'No answer came back, so the cases may or may not have been linked. Check the dashboard before trying again.');
+    button.disabled=false;button.textContent='LINK AND DELETE ORIGINALS';return;
+  }
+  alert('Cases linked successfully.');
+  window.location.replace('case.html?id='+encodeURIComponent(newCaseId));
+});
+
 /* DELETE CASE */
 document.getElementById('deleteCase').addEventListener('click',async function(){
   if(!hasSeniorCaseRole()){alert('You do not have permission to delete this case.');return;}
@@ -420,7 +550,7 @@ document.getElementById('deleteCase').addEventListener('click',async function(){
         if(path)storagePaths.push(path);
         return;
       }
-      if(fileUrl.startsWith(caseId+'/')){storagePaths.push(decodeURIComponent(fileUrl));return;}
+      if(isCaseFilePath(fileUrl)){storagePaths.push(decodeURIComponent(fileUrl));return;}
       throw new Error('A case evidence file has an invalid Storage path. The case was NOT deleted.');
     });
     if(storagePaths.length){
@@ -488,7 +618,7 @@ async function deleteEvidence(item,button){
         const filePath=decodeURIComponent(fileUrl.substring(fileUrl.indexOf(marker)+marker.length).split('?')[0]);
         const {error:storageError}=await supabaseClient.storage.from('case-evidence').remove([filePath]);
         if(storageError)throw new Error('The evidence record was not deleted because its file could not be removed: '+storageError.message);
-      }else if(fileUrl.startsWith(caseId+'/')){
+      }else if(isCaseFilePath(fileUrl)){
         const {error:storageError}=await supabaseClient.storage.from('case-evidence').remove([decodeURIComponent(fileUrl)]);
         if(storageError)throw new Error('The evidence record was not deleted because its file could not be removed: '+storageError.message);
       }else{
