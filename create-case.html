@@ -9,6 +9,7 @@
     <title>Create SCU Case</title>
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="officer-list.js"></script>
 
     <style>
 
@@ -688,96 +689,8 @@ async function loadOfficers() {
     }
 
 
-    /* =========================
-       RANK ORDER (Detectives & Above)
-    ========================= */
-
-    const rankOrder = {
-
-        'head of scu': 1,
-
-        'assistant head of scu': 2,
-
-        'detective supervisor': 3,
-
-        'detective': 4
-
-    };
-
-
-    function getOfficerTitle(officer) {
-
-        const portalTitle =
-            (officer.portal_title || '').trim();
-
-        const savedRank =
-            (officer.rank || '').trim();
-
-
-        if (Object.prototype.hasOwnProperty.call(rankOrder, portalTitle.toLowerCase())) {
-
-            return portalTitle;
-
-        }
-
-        if (Object.prototype.hasOwnProperty.call(rankOrder, savedRank.toLowerCase())) {
-
-            return savedRank;
-
-        }
-
-        return '';
-
-    }
-
-
-    /* =========================
-       FILTER & SORT OFFICERS
-    ========================= */
-
     const officers =
-        data
-            .filter(
-                officer => {
-
-                    const role =
-                        (officer.role || '').trim().toLowerCase();
-
-                    return (
-                        role !== 'probationary'
-                        &&
-                        Boolean(getOfficerTitle(officer))
-                    );
-
-                }
-            )
-            .sort(
-                (a, b) => {
-
-                    const titleA =
-                        getOfficerTitle(a).toLowerCase();
-
-                    const titleB =
-                        getOfficerTitle(b).toLowerCase();
-
-
-                    if (rankOrder[titleA] !== rankOrder[titleB]) {
-
-                        return rankOrder[titleA] - rankOrder[titleB];
-
-                    }
-
-                    return (
-                        (a.full_name || '')
-                            .trim()
-                            .toLowerCase()
-                            .localeCompare(
-                                (b.full_name || '').trim().toLowerCase()
-                            )
-                    );
-
-                }
-            );
+        scuListOfficers(data);
 
 
     if (officers.length === 0) {
@@ -847,7 +760,7 @@ async function loadOfficers() {
 
                                         <span class="agent-rank">
                                             ${escapeHtml(
-                                                getOfficerTitle(officer)
+                                                officer.listTitle
                                             )}
                                         </span>
 
