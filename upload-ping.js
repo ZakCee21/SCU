@@ -232,6 +232,9 @@
                 bell.focus();
             }
         });
+        // Coming straight to a case, chat or page deals with its notifications.
+        const here = location.pathname.split('/').pop() + location.search;
+        markSeen(note => note.href === here);
         window.addEventListener('resize', () => { if (!panel.hidden) positionPanel(); });
         renderBell();
     }
@@ -491,19 +494,7 @@
     }
 
     function buildSources(role) {
-        const list = [
-            { name: 'case', load: recent('cases', 'id, case_name, case_number, created_at') },
-            { name: 'document', load: recent('documents', 'id, title, created_at') },
-            // Reassigned intel keeps its original date, so an officer's own
-            // intel is compared by id instead of by date.
-            {
-                name: 'my-intel',
-                load: () => supabaseClient
-                    .from('intel_submissions')
-                    .select('id, intel_group_id, intel_type, created_at')
-                    .eq('recipient_id', userId)
-                    .order('created_at', { ascending: false })
-            },
+        const chats = [
             // Being added to a chat, compared by id because the chat may be old.
             {
                 name: 'chat-room',
@@ -521,6 +512,24 @@
                     return recent('chat_messages', 'id, room_id, sender_id, created_at',
                         query => query.in('room_id', roomIds).neq('sender_id', userId))(cursor);
                 }
+            }
+        ];
+        // Probationary officers only get notifications for their chats.
+        if (role === 'probationary') return chats;
+
+        const list = [
+            ...chats,
+            { name: 'case', load: recent('cases', 'id, case_name, case_number, created_at') },
+            { name: 'document', load: recent('documents', 'id, title, created_at') },
+            // Reassigned intel keeps its original date, so an officer's own
+            // intel is compared by id instead of by date.
+            {
+                name: 'my-intel',
+                load: () => supabaseClient
+                    .from('intel_submissions')
+                    .select('id, intel_group_id, intel_type, created_at')
+                    .eq('recipient_id', userId)
+                    .order('created_at', { ascending: false })
             }
         ];
         if (FULL_INTEL_ROLES.includes(role)) {
@@ -555,7 +564,7 @@
         if (error) throw error;
 
         const role = String(officer.role || '').trim().toLowerCase();
-        if (officer.active !== true || role === 'probationary') return false;
+        if (officer.active !== true) return false;
 
         userId = session.user.id;
         stateKey = 'scuPingState:' + userId;
@@ -657,7 +666,11 @@
                 savedAt = Date.now();
                 write('sessionStorage', stateKey, { savedAt, sources: state });
                 write('localStorage', stateKey, { savedAt, sources: state });
-                if (!chatOnly) catchingUp = false;
+                if (!chatOnly) {
+                    catchingUp = false;
+                    // The dashboard refreshes its intel numbers on this.
+                    window.dispatchEvent(new Event('scu-checked'));
+                }
                 await updateUnread();
             }
         } catch (error) {
