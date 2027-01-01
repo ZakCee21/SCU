@@ -1499,7 +1499,7 @@ async function loadScuAgents() {
         error
     } = await supabaseClient
         .from('officers')
-        .select('id, full_name, rank, callsign, portal_title')
+        .select('id, full_name, rank, callsign, portal_title, role')
         .eq('is_scu_agent', true)
         .eq('active', true);
 
@@ -1948,6 +1948,18 @@ async function loadScuAgents() {
     /* BUILD AGENT LIST */
     /* ================================================== */
 
+    /* Supervisors can't remove anyone of a higher rank. */
+    /* The database enforces this too. */
+    function isLockedRecipient(
+        agent
+    ) {
+
+        return isSupervisor() &&
+            String(agent.role || '').trim().toLowerCase() === 'master';
+
+    }
+
+
     function buildAgentList(
         reportId,
         selectedRecipientIds = []
@@ -2021,7 +2033,14 @@ async function loadScuAgents() {
                                 .map(
                                     agent => `
 
-                                        <label class="agent-option">
+                                        <label
+                                            class="agent-option"
+                                            ${
+                                                selectedIds.includes(agent.id) && isLockedRecipient(agent)
+                                                    ? 'title="You can\'t remove an officer of a higher rank."'
+                                                    : ''
+                                            }
+                                        >
 
                                             <input
                                                 type="checkbox"
@@ -2030,7 +2049,7 @@ async function loadScuAgents() {
                                                 data-intel-id="${escapeAttribute(reportId)}"
                                                 ${
                                                     selectedIds.includes(agent.id)
-                                                        ? 'checked'
+                                                        ? (isLockedRecipient(agent) ? 'checked disabled' : 'checked')
                                                         : ''
                                                 }
                                             >
