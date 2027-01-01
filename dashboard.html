@@ -314,8 +314,15 @@
         box-shadow: 0 0 12px rgba(34, 197, 94, 0.18);
     }
 
+    /* Same red badge as the SCU Chat button */
     .intel-card.has-new-intel .number {
-        color: #4ade80;
+        display: inline-block;
+        min-width: 38px;
+        padding: 0 11px;
+        border-radius: 19px;
+        background: #dc2626;
+        color: #fff;
+        text-align: center;
     }
 
     /* OPEN INTEL */
@@ -1119,10 +1126,6 @@ async function checkLogin() {
         .toLowerCase();
 
 
-    loadChatUnreadCount();
-
-    subscribeDashboardChatNotifications(userId);
-
     // Probationary officers receive a deliberately limited dashboard.
     // Do not load cases, received intel or global search.
 
@@ -1149,6 +1152,9 @@ async function checkLogin() {
     loadIntelCounts(
         userId
     );
+
+    // upload-ping.js sends this each time it has checked for new records.
+    window.addEventListener('scu-checked', () => loadIntelCounts(userId));
 
 
     loadGlobalSearchData(
@@ -2044,66 +2050,6 @@ function renderCaseList() {
             )
             .join('');
 
-}
-
-
-// ======================================================
-// LOAD SCU CHAT UNREAD COUNT
-// Counts messages from other officers after this officer's
-// per-room read marker. Opening a room marks it as read.
-// ======================================================
-
-async function loadChatUnreadCount() {
-
-    const badge = document.getElementById('chatUnreadBadge');
-    if (!badge) return;
-
-    const { data, error } = await supabaseClient.rpc('scu_chat_unread_count');
-
-    if (error) {
-        console.warn('SCU chat unread count unavailable. Run the SCU Chat SQL setup first.', error.message);
-        badge.style.display = 'none';
-        return;
-    }
-
-    const count = Number(data || 0);
-    badge.textContent = count > 99 ? '99+' : String(count);
-    badge.style.display = count > 0 ? 'inline-block' : 'none';
-    badge.setAttribute('aria-label', count + ' unread chat messages');
-}
-
-
-// Refresh the per-officer chat badge while the dashboard is open.
-let dashboardChatChannel = null;
-
-function subscribeDashboardChatNotifications(userId) {
-
-    if (dashboardChatChannel) {
-        supabaseClient.removeChannel(dashboardChatChannel);
-    }
-
-    dashboardChatChannel = supabaseClient
-        .channel('scu-dashboard-chat-' + userId)
-        .on(
-            'postgres_changes',
-            {
-                event: 'INSERT',
-                schema: 'public',
-                table: 'chat_messages'
-            },
-            () => loadChatUnreadCount()
-        )
-        .on(
-            'postgres_changes',
-            {
-                event: '*',
-                schema: 'public',
-                table: 'chat_room_members',
-                filter: 'user_id=eq.' + userId
-            },
-            () => loadChatUnreadCount()
-        )
-        .subscribe();
 }
 
 
