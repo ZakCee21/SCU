@@ -18,7 +18,7 @@
     const RESUME_MS = 120000;
     const SOUND_KEY = 'scuPingSound';
     const PLAYED_KEY = 'scuPingPlayed';
-    const FULL_INTEL_ROLES = ['master', 'investigator', 'case_lead'];
+    const FULL_INTEL_ROLES = ['master'];
 
     if (typeof supabaseClient === 'undefined') {
         console.error('Upload ping: supabaseClient was not found on this page.');

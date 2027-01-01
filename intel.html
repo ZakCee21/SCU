@@ -849,6 +849,7 @@
     let scaAgents = [];
     let nonScuReports = [];
     let intelAttachments = [];
+    let groupRecipients = {};
 
     let intelTypeOptions = new Map();
 
@@ -858,9 +859,7 @@
     /* ================================================== */
 
     const fullAccessRoles = [
-        'master',
-        'investigator',
-        'case_lead'
+        'master'
     ];
 
 
@@ -869,6 +868,16 @@
         return fullAccessRoles.includes(
             currentRole
         );
+
+    }
+
+
+    /* Detective Supervisors can change who receives the intel */
+    /* they have been sent. The database enforces this too. */
+
+    function isSupervisor() {
+
+        return currentRole === 'supervisor';
 
     }
 
@@ -930,6 +939,95 @@
         }
 
     }
+
+
+    /* ================================================== */
+    /* OPEN PRIVATE EVIDENCE FILES */
+    /* ================================================== */
+
+    /*
+     * Evidence files are saved as public-style links, but the
+     * storage is private. Swap the link for a short-lived one
+     * when it is clicked, so it works however long the page
+     * has been open.
+     */
+    const EVIDENCE_PATH =
+        /\/storage\/v1\/object\/(?:public|sign|authenticated)\/intel-evidence\/([^?#]+)/;
+
+
+    document.addEventListener(
+        'click',
+        async event => {
+
+            const link =
+                event.target.closest('a.evidence-link');
+
+            const match =
+                link &&
+                link.href.startsWith(SUPABASE_URL + '/') &&
+                link.href.match(EVIDENCE_PATH);
+
+            if (!match) {
+
+                return;
+
+            }
+
+            event.preventDefault();
+
+            // Opened before waiting, or the browser blocks it as a pop-up.
+            const tab =
+                window.open('', '_blank');
+
+            if (tab) {
+
+                tab.opener = null;
+
+            }
+
+            const {
+                data,
+                error
+            } = await supabaseClient.storage
+                .from('intel-evidence')
+                .createSignedUrl(
+                    decodeURIComponent(match[1]),
+                    300
+                );
+
+            if (error || !data) {
+
+                console.error(
+                    'Evidence link error:',
+                    error
+                );
+
+                if (tab) {
+
+                    tab.close();
+
+                }
+
+                alert(
+                    'Unable to open this evidence file. It may have been deleted, or you may need to log in again.'
+                );
+
+                return;
+
+            }
+
+            if (tab) {
+
+                tab.location.replace(data.signedUrl);
+
+            } else {
+
+                window.location.href = data.signedUrl;
+
+            }
+
+        }
+    );
 
 
     /* ================================================== */
@@ -1365,7 +1463,7 @@
             officer;
 
         currentRole =
-            officer.role;
+            String(officer.role || '').trim().toLowerCase();
 
 
         console.log(
@@ -1418,11 +1516,9 @@ async function loadScuAgents() {
 
     const rankOrder = {
         'Head of SCU': 1,
-        'Head of Gangs': 2,
-        'Head of Drugs': 3,
-        'Head of Weapons': 4,
-        'Assistant Head of SCU': 5,
-        'Detective': 6
+        'Assistant Head of SCU': 2,
+        'Detective Supervisor': 3,
+        'Detective': 4
     };
 
     const filteredAgents = (data || [])
@@ -2098,13 +2194,54 @@ async function loadScuAgents() {
         ];
 
 
+        /*
+         * A supervisor can only read their own copy of each
+         * intel, so the other recipients are looked up here.
+         */
+        groupRecipients = {};
+
+        if (
+            isSupervisor() &&
+            scuIntel.length > 0
+        ) {
+
+            const {
+                data: recipientRows,
+                error: recipientError
+            } = await supabaseClient.rpc(
+                'scu_intel_recipients'
+            );
+
+            if (recipientError) {
+
+                console.error(
+                    'Intel recipient loading error:',
+                    recipientError
+                );
+
+            }
+
+            (recipientRows || []).forEach(
+                row => {
+
+                    (groupRecipients[row.intel_key] ||= [])
+                        .push(row.officer_id);
+
+                }
+            );
+
+        }
+
+
         const recipientIds = [
             ...new Set(
-                scuIntel
-                    .map(
+                [
+                    ...scuIntel.map(
                         intel =>
                             intel.recipient_id
-                    )
+                    ),
+                    ...Object.values(groupRecipients).flat()
+                ]
                     .filter(Boolean)
             )
         ];
@@ -2396,12 +2533,23 @@ async function loadScuAgents() {
 
                 const recipientIdList = [
                     ...new Set(
+                        groupRecipients[groupId] ||
                         recipientRows.map(
                             row =>
                                 row.recipient_id
                         )
                     )
                 ];
+
+
+                /* Offer the officer list only once the current */
+                /* recipients are known, so none are hidden. */
+                const canChangeRecipients =
+                    hasFullIntelAccess() ||
+                    (
+                        isSupervisor() &&
+                        Boolean(groupRecipients[groupId])
+                    );
 
 
                 const isUnassigned =
@@ -2534,7 +2682,7 @@ async function loadScuAgents() {
 
 
                 if (
-                    hasFullIntelAccess()
+                    canChangeRecipients
                 ) {
 
                     const agentColumnsHtml =
@@ -2563,7 +2711,9 @@ async function loadScuAgents() {
                                 ${
                                     isUnassigned
                                         ? 'This intelligence was submitted without a recipient. Select the appropriate SCU officer below and send the intelligence to them.'
-                                        : 'This intelligence is currently assigned to the officer shown below. Select another SCU officer if this intelligence needs to be reassigned.'
+                                        : isSupervisor()
+                                            ? 'Tick the SCU officers who should have this intelligence, untick any who should not, then press Reassign Intel.'
+                                            : 'This intelligence is currently assigned to the officer shown below. Select another SCU officer if this intelligence needs to be reassigned.'
                                 }
 
                             </div>
@@ -2607,7 +2757,7 @@ async function loadScuAgents() {
 
                 if (
                     !isUnassigned &&
-                    hasFullIntelAccess()
+                    canChangeRecipients
                 ) {
 
                     assignedHtml = `
@@ -3222,6 +3372,19 @@ async function loadScuAgents() {
     ) {
 
         if (
+            isSupervisor()
+        ) {
+
+            await changeIntelRecipients(
+                intelId
+            );
+
+            return;
+
+        }
+
+
+        if (
             !hasFullIntelAccess()
         ) {
 
@@ -3637,6 +3800,117 @@ async function loadScuAgents() {
                 return;
 
             }
+
+        }
+
+
+        await loadIntel();
+
+    }
+
+
+    /* ================================================== */
+    /* CHANGE RECIPIENTS (DETECTIVE SUPERVISORS) */
+    /* ================================================== */
+
+    async function changeIntelRecipients(
+        groupId
+    ) {
+
+        const current =
+            groupRecipients[groupId] || [];
+
+        const checkboxes =
+            Array.from(
+                document.querySelectorAll(
+                    `.reassign-checkbox[data-intel-id="${groupId}"]`
+                )
+            );
+
+        // Only officers shown in the list can be added or removed.
+        const toAdd =
+            checkboxes
+                .filter(box => box.checked && !current.includes(box.value))
+                .map(box => box.value);
+
+        const toRemove =
+            checkboxes
+                .filter(box => !box.checked && current.includes(box.value))
+                .map(box => box.value);
+
+
+        if (
+            toAdd.length === 0 &&
+            toRemove.length === 0
+        ) {
+
+            alert('No changes to save.');
+
+            return;
+
+        }
+
+
+        if (
+            current.length + toAdd.length - toRemove.length === 0
+        ) {
+
+            alert('Please select at least one SCU officer.');
+
+            return;
+
+        }
+
+
+        if (
+            !confirm(
+                toRemove.includes(currentUser.id)
+                    ? 'You are removing yourself, so you will no longer see this intelligence. Continue?'
+                    : 'Update who can see this intelligence?'
+            )
+        ) {
+
+            return;
+
+        }
+
+
+        const button =
+            document.getElementById(
+                `send-${groupId}`
+            );
+
+        button.disabled = true;
+        button.textContent = 'SAVING...';
+
+
+        const {
+            error
+        } = await supabaseClient.rpc(
+            'scu_change_intel_recipients',
+            {
+                p_intel_key: groupId,
+                p_add: toAdd,
+                p_remove: toRemove
+            }
+        );
+
+
+        if (error) {
+
+            console.error(
+                'Intel recipient update error:',
+                error
+            );
+
+            alert(
+                `Unable to update the officers.\n\n${error.message || error}`
+            );
+
+            button.disabled = false;
+            button.textContent = 'REASSIGN INTEL';
+
+            return;
 
         }
 

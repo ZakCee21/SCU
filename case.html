@@ -159,8 +159,7 @@ let canManageAccess=false;
 let canDeleteEvidence=false;
 let caseHasAssignment=false;
 
-const closeCaseRoles=['master','investigator','case_lead','case lead'];
-const unassignCaseRanks=['head of drugs','head of gangs','head of weapons'];
+const closeCaseRoles=['master'];
 const params=new URLSearchParams(window.location.search);
 const caseId=params.get('id');
 
@@ -250,7 +249,7 @@ function updateStatusDisplay(status){
 
 function canUnassignCurrentCase(){
   if(!currentOfficer)return false;
-  return normalise(currentOfficer.role)==='master'||unassignCaseRanks.includes(normalise(currentOfficer.rank));
+  return normalise(currentOfficer.role)==='master';
 }
 function updateUnassignButton(){
   const button=document.getElementById('unassignCase');
@@ -261,7 +260,7 @@ function updateUnassignButton(){
 function setupPermissions(data){
   const role=normalise(currentOfficer&&currentOfficer.role);
   const isCreator=currentOfficer&&String(currentOfficer.id)===String(data.created_by);
-  const canEdit=Boolean(isCreator||['master','officer','investigator','case_lead','case lead'].includes(role));
+  const canEdit=Boolean(isCreator||['master','supervisor','officer'].includes(role));
   document.getElementById('saveCase').style.display=canEdit?'inline-block':'none';
   const canClose=hasSeniorCaseRole();
   document.getElementById('closeCase').style.display=canClose&&normalise(data.status)!=='closed'?'inline-block':'none';
@@ -272,7 +271,7 @@ function setupPermissions(data){
 function updateAccessPermission(accessRows){
   const isCreator=currentOfficer&&caseData&&String(currentOfficer.id)===String(caseData.created_by);
   const role=normalise(currentOfficer&&currentOfficer.role);
-  const isSenior=['master','investigator','case_lead','case lead'].includes(role);
+  const isSenior=role==='master';
   const isInvolved=(accessRows||[]).some(row=>String(row.officer_id)===String(currentOfficer.id));
   canDeleteEvidence=Boolean(role==='master'||isInvolved);
   canManageAccess=Boolean(isCreator||isSenior||isInvolved);
@@ -297,7 +296,7 @@ async function loadOfficerAccess(){
   updateAccessPermission(accessRows||[]);
   updateUnassignButton();
   const selectedOfficerIds=new Set((accessRows||[]).map(row=>String(row.officer_id)));
-  const rankOrder={'Head of SCU':1,'Assistant Head of SCU':2,'Head of Weapons':3,'Head of Drugs':3,'Head of Gangs':3,'Detective':4};
+  const rankOrder={'Head of SCU':1,'Assistant Head of SCU':2,'Detective Supervisor':3,'Detective':4};
 
   function getOfficerPortalRank(officer){
     const savedRank=String(officer.rank||'').trim();
@@ -363,7 +362,7 @@ document.getElementById('unassignCase').addEventListener('click',async function(
 /* SAVE CASE */
 document.getElementById('saveCase').addEventListener('click',async function(){
   const role=normalise(currentOfficer&&currentOfficer.role);
-  const allowed=Boolean(currentOfficer&&(String(currentOfficer.id)===String(caseData.created_by)||['master','officer','investigator','case_lead','case lead'].includes(role)));
+  const allowed=Boolean(currentOfficer&&(String(currentOfficer.id)===String(caseData.created_by)||['master','supervisor','officer'].includes(role)));
   if(!allowed){alert('You do not have permission to edit this case.');return;}
   const caseName=document.getElementById('caseName').value.trim();
   const classification=document.getElementById('classification').value;

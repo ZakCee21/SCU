@@ -950,7 +950,7 @@ async function loadAgents() {
         .from('officers')
 
         .select(
-            'id, full_name, rank, callsign, active'
+            'id, full_name, rank, portal_title, callsign, active'
         )
 
         .eq(
@@ -993,15 +993,11 @@ async function loadAgents() {
 
         'head of scu': 1,
 
-        'head of gangs': 2,
+        'assistant head of scu': 2,
 
-        'head of drugs': 3,
+        'detective supervisor': 3,
 
-        'head of weapons': 4,
-
-        'assistant head of scu': 5,
-
-        'detective': 6
+        'detective': 4
 
     };
 
@@ -1011,8 +1007,24 @@ async function loadAgents() {
     // AND ANY OTHER UNWANTED RANKS
     // ==================================================
 
+    // Use the title set on the Officers page where there is one,
+    // so a promoted officer is not listed under their old rank.
     const filteredAgents =
-        (data || []).filter(
+        (data || []).map(
+            agent => {
+
+                const title =
+                    (agent.portal_title || '').trim();
+
+                return Object.prototype.hasOwnProperty.call(
+                    rankOrder,
+                    title.toLowerCase()
+                )
+                    ? { ...agent, rank: title }
+                    : agent;
+
+            }
+        ).filter(
             agent => {
 
                 const rank =
