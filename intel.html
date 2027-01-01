@@ -10,6 +10,7 @@
 <title>SCU Intelligence</title>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="officer-list.js"></script>
 
 <style>
 
@@ -1500,7 +1501,6 @@ async function loadScuAgents() {
     } = await supabaseClient
         .from('officers')
         .select('id, full_name, rank, callsign, portal_title, role')
-        .eq('is_scu_agent', true)
         .eq('active', true);
 
     if (error) {
@@ -1514,54 +1514,8 @@ async function loadScuAgents() {
         return;
     }
 
-    const rankOrder = {
-        'Head of SCU': 1,
-        'Assistant Head of SCU': 2,
-        'Detective Supervisor': 3,
-        'Detective': 4
-    };
-
-    const filteredAgents = (data || [])
-        .map(agent => {
-
-            const title =
-                (agent.portal_title || agent.rank || '')
-                    .trim();
-
-            return {
-                ...agent,
-                rank: title
-            };
-
-        })
-        .filter(agent => {
-
-            return Object.prototype.hasOwnProperty.call(
-                rankOrder,
-                agent.rank
-            );
-
-        });
-
-    filteredAgents.sort((a, b) => {
-
-        const rankDifference =
-            rankOrder[a.rank] - rankOrder[b.rank];
-
-        if (rankDifference !== 0) {
-            return rankDifference;
-        }
-
-        return (a.full_name || '')
-            .trim()
-            .toLowerCase()
-            .localeCompare(
-                (b.full_name || '').trim().toLowerCase()
-            );
-
-    });
-
-    scaAgents = filteredAgents;
+    scaAgents = scuListOfficers(data)
+        .map(agent => ({ ...agent, rank: agent.listTitle }));
 
 }
 

@@ -182,6 +182,7 @@ header{padding:0 15px}.page{padding:0 12px 30px}
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="officer-list.js"></script>
 <script>
 const SUPABASE_URL='https://mtlozyseibrefhxnocvb.supabase.co';
 const SUPABASE_KEY='sb_publishable_IdOfodEMDP68oUfwh2KKWg_Z1wExmJ1';
@@ -328,7 +329,7 @@ async function loadOfficerAccess(){
   const list=document.getElementById('caseOfficerList');
   list.innerHTML='';
   const {data:officers,error:officerError}=await supabaseClient.from('officers')
-    .select('id, full_name, rank, portal_title, role, callsign, active, is_scu_agent')
+    .select('id, full_name, rank, portal_title, role, callsign, active')
     .eq('active',true);
   if(officerError){console.error(officerError);list.innerHTML='<div class="agent-loading">Failed to load officers.</div>';return;}
 
@@ -342,22 +343,7 @@ async function loadOfficerAccess(){
   updateAccessPermission(accessRows||[]);
   updateUnassignButton();
   const selectedOfficerIds=new Set((accessRows||[]).map(row=>String(row.officer_id)));
-  const rankOrder={'Head of SCU':1,'Assistant Head of SCU':2,'Detective Supervisor':3,'Detective':4};
-
-  function getOfficerPortalRank(officer){
-    const savedRank=String(officer.rank||'').trim();
-    const portalTitle=String(officer.portal_title||'').trim();
-    if(Object.prototype.hasOwnProperty.call(rankOrder,portalTitle))return portalTitle;
-    if(Object.prototype.hasOwnProperty.call(rankOrder,savedRank))return savedRank;
-    return '';
-  }
-
-  const filteredOfficers=(officers||[]).filter(officer=>normalise(officer.role)!=='probationary'&&Boolean(getOfficerPortalRank(officer)))
-    .sort((a,b)=>{
-      const difference=rankOrder[getOfficerPortalRank(a)]-rankOrder[getOfficerPortalRank(b)];
-      if(difference!==0)return difference;
-      return (a.full_name||'').trim().toLowerCase().localeCompare((b.full_name||'').trim().toLowerCase());
-    });
+  const filteredOfficers=scuListOfficers(officers);
 
   const perColumn=8;
   const numberOfColumns=Math.ceil(filteredOfficers.length/perColumn);
@@ -374,7 +360,7 @@ async function loadOfficerAccess(){
     const name=document.createElement('span');name.className='agent-name';
     name.textContent=officer.full_name||officer.callsign||'Unknown Officer';
     const rank=document.createElement('span');rank.className='agent-rank';
-    rank.textContent=getOfficerPortalRank(officer)||officer.rank||'';
+    rank.textContent=officer.listTitle;
     label.append(checkbox,name,rank);columns[columnIndex].appendChild(label);
   });
   if(!filteredOfficers.length)list.innerHTML='<div class="agent-loading">No active SCU officers found.</div>';

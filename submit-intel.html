@@ -865,6 +865,7 @@
      ================================================== -->
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="officer-list.js"></script>
 
 <script>
 
@@ -950,12 +951,7 @@ async function loadAgents() {
         .from('officers')
 
         .select(
-            'id, full_name, rank, portal_title, callsign, active'
-        )
-
-        .eq(
-            'is_scu_agent',
-            true
+            'id, full_name, rank, portal_title, role, callsign, active'
         )
 
         .eq(
@@ -985,105 +981,9 @@ async function loadAgents() {
     }
 
 
- // ==================================================
-    // RANK ORDER (all lowercase keys for case-insensitive matching)
-    // ==================================================
-
-    const rankOrder = {
-
-        'head of scu': 1,
-
-        'assistant head of scu': 2,
-
-        'detective supervisor': 3,
-
-        'detective': 4
-
-    };
-
-
-    // ==================================================
-    // REMOVE HIGH COMMAND / GOV / PROBATIONARY
-    // AND ANY OTHER UNWANTED RANKS
-    // ==================================================
-
-    // Use the title set on the Officers page where there is one,
-    // so a promoted officer is not listed under their old rank.
     const filteredAgents =
-        (data || []).map(
-            agent => {
-
-                const title =
-                    (agent.portal_title || '').trim();
-
-                return Object.prototype.hasOwnProperty.call(
-                    rankOrder,
-                    title.toLowerCase()
-                )
-                    ? { ...agent, rank: title }
-                    : agent;
-
-            }
-        ).filter(
-            agent => {
-
-                const rank =
-                    (agent.rank || '').trim().toLowerCase();
-
-                return Object.prototype.hasOwnProperty.call(
-                    rankOrder,
-                    rank
-                );
-
-            }
-        );
-
-
-    // ==================================================
-    // SORT BY RANK
-    // THEN ALPHABETICALLY BY NAME
-    // ==================================================
-
-    filteredAgents.sort(
-        (a, b) => {
-
-            const rankA =
-                (a.rank || '').trim().toLowerCase();
-
-            const rankB =
-                (b.rank || '').trim().toLowerCase();
-
-
-            const rankDifference =
-                rankOrder[rankA] -
-                rankOrder[rankB];
-
-
-            if (rankDifference !== 0) {
-
-                return rankDifference;
-
-            }
-
-
-            const nameA =
-                (a.full_name || '')
-                    .trim()
-                    .toLowerCase();
-
-
-            const nameB =
-                (b.full_name || '')
-                    .trim()
-                    .toLowerCase();
-
-
-            return nameA.localeCompare(
-                nameB
-            );
-
-        }
-    );
+        scuListOfficers(data)
+            .map(agent => ({ ...agent, rank: agent.listTitle }));
 
     // ==================================================
     // CLEAR LIST
