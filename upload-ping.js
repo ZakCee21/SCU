@@ -231,13 +231,15 @@
         if (error) throw error;
 
         const role = String(officer.role || '').trim().toLowerCase();
-        if (officer.active !== true || role === 'probationary') return false;
+        if (officer.active !== true) return false;
 
         stateKey = 'scuPingState:' + session.user.id;
         const saved = read('sessionStorage', stateKey);
         if (saved && Date.now() - saved.savedAt < RESUME_MS) state = saved.sources;
 
-        sources = buildSources(session.user.id, role);
+        // Probationary officers hear chat only.
+        sources = buildSources(session.user.id, role)
+            .filter(source => role !== 'probationary' || isChat(source.name));
         listenForMessages(session.user.id);
         addButton();
         unlockSound().catch(() => {});

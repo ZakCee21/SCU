@@ -583,7 +583,7 @@
         display: none !important;
     }
 
-    body.probationary-mode .dashboard-buttons > button:not(.intel-button):not(.documents-button) {
+    body.probationary-mode .dashboard-buttons > button:not(.intel-button):not(.documents-button):not(.chat-dashboard-button) {
         display: none !important;
     }
 
@@ -593,7 +593,8 @@
     }
 
     body.probationary-mode .intel-button,
-    body.probationary-mode .documents-button {
+    body.probationary-mode .documents-button,
+    body.probationary-mode .chat-dashboard-button {
         display: inline-block;
     }
 
@@ -1118,8 +1119,12 @@ async function checkLogin() {
         .toLowerCase();
 
 
+    loadChatUnreadCount();
+
+    subscribeDashboardChatNotifications(userId);
+
     // Probationary officers receive a deliberately limited dashboard.
-    // Do not load cases, received intel, chat counts or global search.
+    // Do not load cases, received intel or global search.
 
     if (
         role === 'probationary'
@@ -1145,10 +1150,6 @@ async function checkLogin() {
         userId
     );
 
-
-    loadChatUnreadCount();
-
-    subscribeDashboardChatNotifications(userId);
 
     loadGlobalSearchData(
         userId
