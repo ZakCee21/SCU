@@ -3,7 +3,7 @@
 -- If any step fails, nothing changes. Running it does not link or delete any
 -- case: that only happens when someone uses LINK CASES on a case page.
 --
---  * Only the Head of SCU and Assistant Head of SCU can link cases.
+--  * Head of SCU, Assistant Head of SCU, GOV and High Command can link cases.
 --  * Linking makes one new case with its own number, moves everything from the
 --    original cases into it, then deletes the originals. It all happens in one
 --    step: if any part fails, the originals are left exactly as they were.
@@ -40,13 +40,8 @@ declare
     labels text[] := '{}';
     evidence_offset integer := 0;
 begin
-    if not exists (
-        select 1 from public.officers
-        where id = auth.uid() and active = true
-          and lower(trim(role)) = 'master'
-          and lower(trim(portal_title)) in ('head of scu', 'assistant head of scu')
-    ) then
-        raise exception 'Only the Head of SCU and Assistant Head of SCU can link cases';
+    if not public.is_master() then
+        raise exception 'Only Head of SCU, Assistant Head of SCU, GOV and High Command can link cases';
     end if;
 
     if coalesce(trim(p_case_name), '') = '' or coalesce(trim(p_classification), '') = '' then
@@ -178,5 +173,4 @@ commit;
 select full_name, callsign, portal_title
 from public.officers
 where active = true and lower(trim(role)) = 'master'
-  and lower(trim(portal_title)) in ('head of scu', 'assistant head of scu')
 order by portal_title desc, full_name;

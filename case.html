@@ -202,10 +202,8 @@ function normalise(value){return String(value||'').trim().toLowerCase();}
 function isActiveOfficer(){return Boolean(currentOfficer&&currentOfficer.active===true&&normalise(currentOfficer.role)!=='probationary');}
 function hasSeniorCaseRole(){return Boolean(currentOfficer&&closeCaseRoles.includes(normalise(currentOfficer.role)));}
 
-/* Only the Head and Assistant Head can link cases. The database enforces this too. */
-function canLinkCases(){
-  return hasSeniorCaseRole()&&['head of scu','assistant head of scu'].includes(normalise(currentOfficer.portal_title));
-}
+/* Head of SCU, Assistant Head, GOV and High Command (role "master") can link cases. The database enforces this too. */
+function canLinkCases(){return hasSeniorCaseRole();}
 
 /* Detectives and Supervisors can't remove anyone of a higher rank. The database enforces this too. */
 const roleLevels={probationary:0,officer:1,supervisor:2,master:3};
@@ -236,7 +234,7 @@ async function initialise(){
   currentUser=user;
   const {data:officer,error:officerError}=await supabaseClient
     .from('officers')
-    .select('id, full_name, rank, role, active, portal_title')
+    .select('id, full_name, rank, role, active')
     .eq('id',user.id)
     .single();
 
@@ -490,7 +488,7 @@ function updateLinkSummary(){
 function closeLinkSection(){document.getElementById('linkSection').style.display='none';linkSelection.clear();}
 
 document.getElementById('linkCase').addEventListener('click',async function(){
-  if(!canLinkCases()){alert('Only the Head of SCU and Assistant Head of SCU can link cases.');return;}
+  if(!canLinkCases()){alert('You do not have permission to link cases.');return;}
   linkSelection.clear();linkableCases=[];
   document.getElementById('linkSearch').value='';
   const name=caseData.case_name||'';
