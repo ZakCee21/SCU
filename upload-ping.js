@@ -1,11 +1,13 @@
 /*
  * SCU upload ping
  *
- * Plays a short sound when new intel, a new case or a new document appears.
+ * Plays a short sound when new intel, a new case or a new document appears,
+ * and a different one when someone starts a chat with you or messages you.
  * Loaded by every signed-in page, after the page has created supabaseClient.
  *
  * It asks the database for new records every 20 seconds, using the signed-in
  * officer's own permissions, so nobody is alerted to a record they can't see.
+ * Chat messages are also picked up straight away where live updates are on.
  */
 (() => {
     'use strict';
@@ -29,6 +31,7 @@
     let stateKey = '';
     let state = {};
     let polling = false;
+    let chatWaiting = false;
     let connectionLost = false;
     let audio = null;
     let button = null;
@@ -69,8 +72,11 @@
         return audio.state === 'running' ? Promise.resolve() : audio.resume();
     }
 
-    function playPing() {
-        [[880, 0], [1318.5, 0.12]].forEach(([frequency, delay]) => {
+    const UPLOAD_NOTES = [[880, 0], [1318.5, 0.12]];
+    const CHAT_NOTES = [[659.3, 0], [659.3, 0.14], [987.8, 0.28]];
+
+    function playPing(notes) {
+        notes.forEach(([frequency, delay]) => {
             const start = audio.currentTime + delay;
             const tone = audio.createOscillator();
             const volume = audio.createGain();
@@ -113,7 +119,7 @@
             updateButton();
             if (soundOn) {
                 await unlockSound();
-                playPing();
+                playPing(UPLOAD_NOTES);
                 updateButton();
             }
         });
@@ -123,9 +129,9 @@
 
     function updateButton() {
         if (!button) return;
-        let look = ['🔔 SOUND ON', '#86efac', 'You will hear a ping for new intel, cases and documents. Click to turn off.'];
+        let look = ['🔔 SOUND ON', '#86efac', 'You will hear a ping for chat messages and new intel, cases and documents. Click to turn off.'];
         if (!soundOn) {
-            look = ['🔕 SOUND OFF', '#9aa7b3', 'Click to hear a ping for new intel, cases and documents.'];
+            look = ['🔕 SOUND OFF', '#9aa7b3', 'Click to hear a ping for chat messages and new intel, cases and documents.'];
         } else if (!soundReady()) {
             look = ['🔔 CLICK TO ENABLE SOUND', '#fcd34d', 'Your browser needs one click on this page before it will play sound.'];
         } else if (connectionLost) {
@@ -149,6 +155,17 @@
         };
     }
 
+    // Chats this officer is in, leaving out ones they can only look in on.
+    async function myRoomIds(userId) {
+        const { data, error } = await supabaseClient
+            .from('chat_room_members')
+            .select('room_id')
+            .eq('user_id', userId)
+            .eq('observer', false);
+        if (error) throw error;
+        return data.map(row => row.room_id);
+    }
+
     function buildSources(userId, role) {
         const list = [
             { name: 'case', load: recent('cases', 'id, created_at') },
@@ -162,6 +179,24 @@
                     .select('id, created_at')
                     .eq('recipient_id', userId)
                     .order('created_at', { ascending: false })
+            },
+            // Being added to a chat, compared by id because the chat may be old.
+            {
+                name: 'chat-room',
+                load: async () => supabaseClient
+                    .from('chat_rooms')
+                    .select('id, created_at')
+                    .in('id', await myRoomIds(userId))
+                    .neq('created_by', userId)
+                    .order('created_at', { ascending: false })
+            },
+            {
+                name: 'chat-message',
+                load: async cursor => {
+                    const roomIds = await myRoomIds(userId);
+                    return recent('chat_messages', 'id, created_at',
+                        query => query.in('room_id', roomIds).neq('sender_id', userId))(cursor);
+                }
             }
         ];
         if (FULL_INTEL_ROLES.includes(role)) {
@@ -203,9 +238,24 @@
         if (saved && Date.now() - saved.savedAt < RESUME_MS) state = saved.sources;
 
         sources = buildSources(session.user.id, role);
+        listenForMessages(session.user.id);
         addButton();
         unlockSound().catch(() => {});
         return true;
+    }
+
+    function listenForMessages(userId) {
+        supabaseClient
+            .channel('scu-ping-chat-' + userId)
+            .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'chat_messages' },
+                change => {
+                    if (change.new.sender_id !== userId) poll(true);
+                })
+            .subscribe();
+    }
+
+    function isChat(name) {
+        return name.startsWith('chat-');
     }
 
     // Returns the keys of records that were not there on the last check.
@@ -227,30 +277,40 @@
         return ids.filter(id => !known.has(id)).map(id => source.name + ':' + id);
     }
 
-    async function poll() {
-        if (polling) return;
+    async function poll(chatOnly = false) {
+        if (polling) {
+            if (chatOnly) chatWaiting = true;
+            return;
+        }
         polling = true;
         try {
             if (!sources && !(await start())) {
                 stopTimer();
                 return;
             }
-            const results = await Promise.allSettled(sources.map(check));
+            const due = chatOnly ? sources.filter(source => isChat(source.name)) : sources;
+            const results = await Promise.allSettled(due.map(check));
             results.forEach((result, index) => {
                 if (result.status === 'rejected') {
-                    console.warn('Upload ping: could not check ' + sources[index].name + '.', result.reason);
+                    console.warn('Upload ping: could not check ' + due[index].name + '.', result.reason);
                 }
             });
             connectionLost = results.every(result => result.status === 'rejected');
             write('sessionStorage', stateKey, { savedAt: Date.now(), sources: state });
 
             const added = results.flatMap(result => result.value || []);
-            if (added.length && soundOn && soundReady() && claim(added)) playPing();
+            if (added.length && soundOn && soundReady() && claim(added)) {
+                playPing(added.some(isChat) ? CHAT_NOTES : UPLOAD_NOTES);
+            }
         } catch (error) {
             console.warn('Upload ping: could not start, trying again shortly.', error);
         } finally {
             polling = false;
             updateButton();
+            if (chatWaiting) {
+                chatWaiting = false;
+                poll(true);
+            }
         }
     }
 
@@ -267,10 +327,10 @@
                 { type: 'text/javascript' }
             ));
             const worker = new Worker(url);
-            worker.onmessage = poll;
+            worker.onmessage = () => poll();
             stopTimer = () => worker.terminate();
         } catch {
-            const timer = setInterval(poll, POLL_MS);
+            const timer = setInterval(() => poll(), POLL_MS);
             stopTimer = () => clearInterval(timer);
         }
     }
