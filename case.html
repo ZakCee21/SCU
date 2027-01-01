@@ -127,7 +127,7 @@ header{padding:0 15px}.page{padding:0 12px 30px}
       <div class="section-header">OFFICER ACCESS</div>
       <div class="section-body">
         <div id="caseOfficerList" class="agent-list"><div class="agent-loading">Loading officers...</div></div>
-        <div style="margin-top:15px;color:#6f7c88;font-size:11px;">All selected officers have the same case permissions. Any officer already involved in the case can manage this list.</div>
+        <div style="margin-top:15px;color:#6f7c88;font-size:11px;">All selected officers have the same case permissions. Any officer already involved in the case can manage this list, but only Command can remove an officer of a higher rank.</div>
         <div class="button-row" style="margin-top:15px;"><button id="saveAccess" class="save-button" style="display:none;">SAVE ACCESS</button></div>
       </div>
     </div>
@@ -166,6 +166,13 @@ const caseId=params.get('id');
 function normalise(value){return String(value||'').trim().toLowerCase();}
 function isActiveOfficer(){return Boolean(currentOfficer&&currentOfficer.active===true&&normalise(currentOfficer.role)!=='probationary');}
 function hasSeniorCaseRole(){return Boolean(currentOfficer&&closeCaseRoles.includes(normalise(currentOfficer.role)));}
+
+/* Detectives and Supervisors can't remove anyone of a higher rank. The database enforces this too. */
+const roleLevels={probationary:0,officer:1,supervisor:2,master:3};
+function outranksMe(officer){
+  const mine=roleLevels[normalise(currentOfficer&&currentOfficer.role)]||0;
+  return (roleLevels[normalise(officer.role)]||0)>mine;
+}
 
 /* ACTIVITY LOG */
 async function logActivity(action,details){
@@ -282,7 +289,7 @@ async function loadOfficerAccess(){
   const list=document.getElementById('caseOfficerList');
   list.innerHTML='';
   const {data:officers,error:officerError}=await supabaseClient.from('officers')
-    .select('id, full_name, rank, portal_title, callsign, active, is_scu_agent')
+    .select('id, full_name, rank, portal_title, role, callsign, active, is_scu_agent')
     .eq('active',true);
   if(officerError){console.error(officerError);list.innerHTML='<div class="agent-loading">Failed to load officers.</div>';return;}
 
@@ -323,7 +330,8 @@ async function loadOfficerAccess(){
     const columnIndex=Math.floor(index/perColumn);
     const label=document.createElement('label');label.className='agent-option';
     const checkbox=document.createElement('input');checkbox.type='checkbox';checkbox.value=officer.id;
-    checkbox.checked=selectedOfficerIds.has(String(officer.id));checkbox.disabled=!canManageAccess;
+    checkbox.checked=selectedOfficerIds.has(String(officer.id));checkbox.disabled=!canManageAccess||(checkbox.checked&&outranksMe(officer));
+    if(canManageAccess&&checkbox.disabled)label.title="You can't remove an officer of a higher rank.";
     const name=document.createElement('span');name.className='agent-name';
     name.textContent=officer.full_name||officer.callsign||'Unknown Officer';
     const rank=document.createElement('span');rank.className='agent-rank';
