@@ -83,5 +83,6 @@ async function createChat(event){event.preventDefault();$('modalError').textCont
 async function logout(){await supabaseClient.auth.signOut();location.href='index.html';}
 $('newChatBtn').addEventListener('click',showNewChat);$('cancelNewChat').addEventListener('click',closeNewChat);$('chatType').addEventListener('change',()=>{renderOfficerPicker();updateChatType();});$('newChatForm').addEventListener('submit',createChat);$('composer').addEventListener('submit',sendMessage);$('newChatModal').addEventListener('click',e=>{if(e.target===$('newChatModal'))closeNewChat();});init();
 </script>
+<script src="upload-ping.js" defer></script>
 </body>
 </html>
